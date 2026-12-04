@@ -1,0 +1,142 @@
+# ============================================================
+#  Smallish Shroommate - custom component ESPHome (routeur KEY)
+#  Projet perso NLB - reconstruction 29/10/2026
+#
+#  Architecture définitive validée :
+#   - G04 (GPIO4)  : écoute le fil KEY du PCB boutons (conservé, INPUT_PULLDOWN)
+#   - G18 (GPIO18) : fil KEY vers la carte LED (120 ohm)
+#   - Relais G04->G18 en temps réel par ISR matériel (anti faux-allumages)
+#   - Boutons HA = simulation d'appui physique (cran long 0,5s + temps mort)
+#   - Machine à états interne + remontée de l'état vers HA
+#     (liseuse / ambiance / RVB / température / luminosité)
+# ============================================================
+esphome:
+  name: shroommate
+  friendly_name: "Shroommate"
+  includes:
+    - shroommate.h
+  platformio_options:
+    upload_speed: 115200   # VM SPICE : 460800 fige le port USB virtuel
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+wifi:
+  networks:
+    - ssid: !secret wifi_ssid        # Salon (prioritaire)
+      password: !secret wifi_password
+    - ssid: !secret wifi_ssid2        # Freebox (backup)
+      password: !secret wifi_password2
+
+api:
+  encryption:
+    key: !secret api_encryption_key
+  reboot_timeout: 0s
+
+ota:
+  platform: esphome
+
+logger:
+  level: DEBUG
+  baud_rate: 0            # silent série (le flux du PCB bruite le port)
+
+safe_mode:
+  disabled: true          # les boutons physiques marchent même sans WiFi
+
+# ---------- Custom component (routeur + détection + machine à états) ----------
+custom_component:
+  - id: shroom_comp
+    lambda: |-
+      auto *sc = new esphome::shroommate::ShroommateComponent();
+      App.register_component(sc);
+
+      // Remontée d'état : relie le composant aux entités HA du YAML
+      sc->cb_liseuse = [](bool v) { id(shroom_liseuse).publish_state(v); };
+      sc->cb_ambiance = [](bool v) { id(shroom_ambiance).publish_state(v); };
+      sc->cb_rgb = [](bool v) { id(shroom_rgb).publish_state(v); };
+      sc->cb_temp = [](int v) {
+        std::string t = v == 0 ? "chaude" : (v == 1 ? "jour" : "froide");
+        id(shroom_temp).publish_state(t);
+      };
+      sc->cb_lum = [](int v) { id(shroom_lum).publish_state(v); };
+      sc->cb_etat = [](const std::string &s) { id(shroom_etat).publish_state(s); };
+      return {sc};
+
+# ---------- Boutons HA : simulent un appui physique ----------
+button:
+  - platform: template
+    id: btn_triangle
+    name: "Shroommate Triangle"
+    entity_category: diagnostic
+    on_press:
+      then:
+        - lambda: 'esphome::shroommate::ShroommateComponent::get_instance()->press(8);'
+  - platform: template
+    id: btn_rond
+    name: "Shroommate Rond"
+    entity_category: diagnostic
+    on_press:
+      then:
+        - lambda: 'esphome::shroommate::ShroommateComponent::get_instance()->press(7);'
+  - platform: template
+    id: btn_champignon
+    name: "Shroommate Champignon"
+    entity_category: diagnostic
+    on_press:
+      then:
+        - lambda: 'esphome::shroommate::ShroommateComponent::get_instance()->press(6);'
+  - platform: template
+    id: btn_gauche_haut
+    name: "Shroommate Gauche haut"
+    entity_category: diagnostic
+    on_press:
+      then:
+        - lambda: 'esphome::shroommate::ShroommateComponent::get_instance()->press(5);'
+  - platform: template
+    id: btn_gauche_bas
+    name: "Shroommate Gauche bas"
+    entity_category: diagnostic
+    on_press:
+      then:
+        - lambda: 'esphome::shroommate::ShroommateComponent::get_instance()->press(4);'
+  - platform: template
+    id: btn_droite
+    name: "Shroommate Droite"
+    entity_category: diagnostic
+    on_press:
+      then:
+        - lambda: 'esphome::shroommate::ShroommateComponent::get_instance()->press(3);'
+
+# ---------- Remontée d'état vers HA (text/binary/number sensors) ----------
+text_sensor:
+  - platform: template
+    name: "Shroommate Etat"
+    id: shroom_etat
+    icon: mdi:lamp
+  - platform: template
+    name: "Shroommate Temperature"
+    id: shroom_temp
+    icon: mdi:thermometer
+
+binary_sensor:
+  - platform: template
+    name: "Shroommate Liseuse"
+    id: shroom_liseuse
+    icon: mdi:ceiling-light
+  - platform: template
+    name: "Shroommate Ambiance"
+    id: shroom_ambiance
+    icon: mdi:ceiling-light
+  - platform: template
+    name: "Shroommate RVB"
+    id: shroom_rgb
+    icon: mdi:palette
+
+sensor:
+  - platform: template
+    name: "Shroommate Luminosite"
+    id: shroom_lum
+    icon: mdi:brightness-6
+    unit_of_measurement: "/10"

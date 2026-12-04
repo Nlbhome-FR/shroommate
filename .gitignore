@@ -1,0 +1,6 @@
+.secrets/
+secrets.yaml
+.esphome/
+env_esphome/
+*.log
+.pio/
